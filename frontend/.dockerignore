@@ -1,2 +1,18 @@
+# Dependencies will be installed inside the image.
 node_modules
+
+# Exclude Git repository metadata.
+.git
+
+# Prevent environment credentials from entering the build context.
 .env
+.env.*
+
+# Exclude locally generated build artifacts.
+dist
+
+# Exclude test coverage reports.
+coverage
+
+# Exclude npm debug logs.
+npm-debug.log*
