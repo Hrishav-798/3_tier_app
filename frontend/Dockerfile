@@ -1,12 +1,24 @@
-FROM node:22-alpine AS frontend
-WORKDIR /home/node/app
-COPY package*.json ./
-RUN npm install
+# Stage 1: Build the React application.
+FROM node:22-alpine AS builder
+
+WORKDIR /app
+
+COPY package.json package-lock.json ./
+
+RUN npm ci
+
 COPY . .
-EXPOSE 3000
+
 RUN npm run build
 
-FROM nginx:alpine
-COPY --from=frontend /home/node/app/dist /usr/share/nginx/html
-EXPOSE 80
+
+# Stage 2: Serve the compiled application using Nginx.
+FROM nginxinc/nginx-unprivileged:alpine
+
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+
+COPY --from=builder /app/dist /usr/share/nginx/html
+
+EXPOSE 8080
+
 CMD ["nginx", "-g", "daemon off;"]
