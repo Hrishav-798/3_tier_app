@@ -1,50 +1,118 @@
 services:
+
+  # Frontend service: React application served by Nginx.
   frontend:
+
+    # Build the image using frontend/Dockerfile.
     build: ./frontend
-    container_name: frontend
+
+    # Publish port 8080 only on the local machine.
+    # Format: HOST_IP:HOST_PORT:CONTAINER_PORT
     ports:
-      - "8081:80"
-    networks:
-      - mynet
+      - "127.0.0.1:8080:8080"
+
+    # Start the frontend after the backend becomes healthy.
     depends_on:
-      - backend
-  db:
-    image: postgres:17.0-alpine
-    container_name: db
-    environment:
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=Secret123
-      - POSTGRES_DB=librarydb
-    ports:
-      - "5433:5432"
-    volumes:
-      - "dbdata:/var/lib/postgresql/data"
-      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql
+      backend:
+        condition: service_healthy
+
+    # Connect to the shared Docker network.
     networks:
-      - mynet
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+      - libraryhub
+
+
+  # Backend service: Node.js and Express REST API.
   backend:
+
+    # Build the image using backend/Dockerfile.
     build: ./backend
-    container_name: backend
+
+    # Inject environment variables into the container.
     environment:
-      DB_USER: postgres
+      NODE_ENV: production
+      PORT: 5000
+      DB_USER: ${POSTGRES_USER}
+
+      # Docker DNS resolves "db" to the database container.
       DB_HOST: db
-      DB_NAME: librarydb
-      DB_PASSWORD: Secret123
+
+      DB_NAME: ${POSTGRES_DB}
+
+      # Stop deployment if the password is missing or empty.
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Password required}
+
       DB_PORT: 5432
-    ports:
-      - "5001:5000"
-    networks:
-      - mynet
+
+    # Wait until PostgreSQL is healthy.
     depends_on:
       db:
         condition: service_healthy
+
+    # Check whether the backend and database connection work.
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:5000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+      # Run the health check every 10 seconds.
+      interval: 10s
+
+      # Maximum duration of each health check.
+      timeout: 5s
+
+      # Mark unhealthy after five consecutive failures.
+      retries: 5
+
+      # Allow initialization time before counting failures.
+      start_period: 10s
+
+    networks:
+      - libraryhub
+
+
+  # Database service: PostgreSQL.
+  db:
+
+    # Use the official PostgreSQL 17 Alpine image.
+    image: postgres:17-alpine
+
+    # Read credentials from the root .env file.
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Password required}
+      POSTGRES_DB: ${POSTGRES_DB}
+
+    volumes:
+
+      # Persist database records outside the container.
+      - dbdata:/var/lib/postgresql/data
+
+      # Initialize the database on its first startup.
+      # The :ro suffix makes the mounted SQL file read-only.
+      - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+    # Check whether PostgreSQL accepts TCP connections.
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"
+
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+    networks:
+      - libraryhub
+
+
+# Create a user-defined bridge network.
 networks:
-    mynet:
-      driver: bridge
+  libraryhub:
+    driver: bridge
+
+
+# Create a named volume for persistent database storage.
 volumes:
-    dbdata:
+  dbdata:
