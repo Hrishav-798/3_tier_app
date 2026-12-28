@@ -49,3 +49,6 @@ docker-compose.override.yml
 
 # Serena AI assistant config (local tool — never commit)
 .serena/
+
+
+
