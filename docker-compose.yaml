@@ -1,84 +1,70 @@
 services:
 
-  # Frontend service: React application served by Nginx.
+  # Frontend: React application served by Nginx.
   frontend:
-
-    # Build the image using frontend/Dockerfile.
     build: ./frontend
 
-    # Publish port 8080 only on the local machine.
-    # Format: HOST_IP:HOST_PORT:CONTAINER_PORT
+    # Publish the frontend only on the local machine.
     ports:
       - "127.0.0.1:8080:8080"
 
-    # Start the frontend after the backend becomes healthy.
+    # Wait until the backend is ready.
     depends_on:
       backend:
         condition: service_healthy
 
-    # Connect to the shared Docker network.
     networks:
       - libraryhub
 
 
-  # Backend service: Node.js and Express REST API.
+  # Backend: Node.js and Express REST API.
   backend:
-
-    # Build the image using backend/Dockerfile.
     build: ./backend
 
-    # Inject environment variables into the container.
+    # Inject application and database configuration.
     environment:
       NODE_ENV: production
       PORT: 5000
       DB_USER: ${POSTGRES_USER}
-
-      # Docker DNS resolves "db" to the database container.
       DB_HOST: db
-
       DB_NAME: ${POSTGRES_DB}
-
-      # Stop deployment if the password is missing or empty.
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Password required}
-
       DB_PORT: 5432
 
-    # Wait until PostgreSQL is healthy.
+    # Wait until PostgreSQL accepts connections.
     depends_on:
       db:
         condition: service_healthy
 
-    # Check whether the backend and database connection work.
+    # Check application readiness and database connectivity.
     healthcheck:
       test:
         - CMD
         - node
         - -e
-        - "fetch('http://127.0.0.1:5000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+        - "fetch('http://127.0.0.1:5000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
       # Run the health check every 10 seconds.
       interval: 10s
 
-      # Maximum duration of each health check.
+      # Maximum duration of a health check.
       timeout: 5s
 
       # Mark unhealthy after five consecutive failures.
       retries: 5
 
-      # Allow initialization time before counting failures.
+      # Allow application initialization time.
       start_period: 10s
 
     networks:
       - libraryhub
 
 
-  # Database service: PostgreSQL.
+  # Database: PostgreSQL.
   db:
-
-    # Use the official PostgreSQL 17 Alpine image.
     image: postgres:17-alpine
 
-    # Read credentials from the root .env file.
+    # Read database credentials from the .env file.
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Password required}
@@ -86,11 +72,10 @@ services:
 
     volumes:
 
-      # Persist database records outside the container.
+      # Preserve database records across container replacement.
       - dbdata:/var/lib/postgresql/data
 
-      # Initialize the database on its first startup.
-      # The :ro suffix makes the mounted SQL file read-only.
+      # Initialize the database when the data directory is empty.
       - ./database/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
 
     # Check whether PostgreSQL accepts TCP connections.
@@ -107,12 +92,13 @@ services:
       - libraryhub
 
 
-# Create a user-defined bridge network.
+# Shared user-defined bridge network.
 networks:
   libraryhub:
     driver: bridge
 
 
-# Create a named volume for persistent database storage.
+# Persistent database storage.
 volumes:
   dbdata:
+  
