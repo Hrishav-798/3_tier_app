@@ -6,6 +6,9 @@ const express = require("express");
 const cors = require("cors");
 const pool = require("./db");
 
+// Import the book validation function (Day 3).
+const validateBook = require("./validateBook");
+
 // Initialize the Express application.
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -92,23 +95,27 @@ app.get("/api/books", async (req, res) => {
 // POST: Add a new book.
 app.post("/api/books", async (req, res) => {
 
-  const { title, author } = req.body;
+  // Day 3: Validate and normalize incoming book data.
+  // Check data types, remove whitespace and enforce length limits.
+  const book = validateBook(req.body);
 
-  // Validate required fields.
-  if (!title || !author) {
+  // Reject invalid input before executing database queries.
+  if (book === null) {
     return res.status(400).json({
-      error: "Title and author are required",
+      error: "Title and author must each be non-empty strings of at most 255 characters after trimming",
     });
   }
 
   try {
 
     // Parameterized queries help prevent SQL injection.
+    // Use the cleaned values returned by the validator.
     const result = await pool.query(
       "INSERT INTO books (title, author) VALUES ($1, $2) RETURNING *",
-      [title.trim(), author.trim()]
+      [book.title, book.author]
     );
 
+    // Return the newly created book.
     res.status(201).json(result.rows[0]);
 
   } catch (error) {
